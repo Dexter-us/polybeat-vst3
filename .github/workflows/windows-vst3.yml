@@ -1,0 +1,38 @@
+name: Windows VST3
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64 VST3
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          $sourceDir = if (Test-Path "plugins/polybeat-vst3/CMakeLists.txt") {
+            "plugins/polybeat-vst3"
+          } else {
+            "."
+          }
+          cmake -S $sourceDir -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target Polybeat_VST3
+
+      - name: Upload VST3 bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Polybeat-Windows-x64-VST3
+          path: build/Polybeat_artefacts/Release/VST3/Polybeat.vst3
+          if-no-files-found: error
+          compression-level: 0
