@@ -29,10 +29,16 @@ jobs:
       - name: Build VST3
         run: cmake --build build --config Release --target Polybeat_VST3
 
+      - name: Stage VST3 bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "build/artifact" -Force | Out-Null
+          Copy-Item -Path "build/Polybeat_artefacts/Release/VST3/Polybeat.vst3" -Destination "build/artifact/" -Recurse
+
       - name: Upload VST3 bundle
         uses: actions/upload-artifact@v4
         with:
           name: Polybeat-Windows-x64-VST3
-          path: build/Polybeat_artefacts/Release/VST3/Polybeat.vst3
+          path: build/artifact/*
           if-no-files-found: error
           compression-level: 0
