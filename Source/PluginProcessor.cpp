@@ -24,16 +24,27 @@ juce::String stepPatternPropertyForLane(int lane)
     return "stepPattern" + juce::String(lane);
 }
 
-std::uint16_t makeEvenStepPattern(int hitCount)
+std::uint16_t activeDivisionMask(int divisionCount)
 {
-    const int hits = juce::jlimit(1, PolybeatAudioProcessor::stepsPerBar, hitCount);
-    std::uint16_t pattern = 0;
+    const int divisions = juce::jlimit(1, PolybeatAudioProcessor::maxDivisionCount,
+                                       divisionCount);
+    if (divisions == PolybeatAudioProcessor::maxDivisionCount)
+        return 0xffff;
+    return static_cast<std::uint16_t>((1u << divisions) - 1u);
+}
 
-    for (int hit = 0; hit < hits; ++hit)
+std::uint16_t migrateLegacyPatternToDivisions(std::uint16_t oldPattern, int divisionCount)
+{
+    const int divisions = juce::jlimit(1, PolybeatAudioProcessor::maxDivisionCount,
+                                       divisionCount);
+    std::uint16_t pattern = 0;
+    for (int division = 0; division < divisions; ++division)
     {
-        const int step = static_cast<int>(std::lround(
-            static_cast<double>(hit * PolybeatAudioProcessor::stepsPerBar) / hits));
-        pattern |= static_cast<std::uint16_t>(1u << (step % PolybeatAudioProcessor::stepsPerBar));
+        const int oldStep = static_cast<int>(std::lround(
+            static_cast<double>(division * PolybeatAudioProcessor::maxDivisionCount)
+            / divisions)) % PolybeatAudioProcessor::maxDivisionCount;
+        if ((oldPattern & static_cast<std::uint16_t>(1u << oldStep)) != 0)
+            pattern |= static_cast<std::uint16_t>(1u << division);
     }
 
     return pattern;
@@ -66,17 +77,17 @@ PolybeatAudioProcessor::PolybeatAudioProcessor()
     for (int lane = 0; lane < laneCount; ++lane)
     {
         state.state.setProperty(pathPropertyForLane(lane), juce::String(), nullptr);
-        const int evenFillCount = static_cast<int>(std::lround(
+        const int divisionCount = static_cast<int>(std::lround(
             state.getRawParameterValue(divisionParameterId(lane))->load()));
-        stepPatterns[static_cast<size_t>(lane)].store(
-            makeEvenStepPattern(evenFillCount), std::memory_order_relaxed);
+        stepPatterns[static_cast<size_t>(lane)].store(0xffff, std::memory_order_relaxed);
         lastStepPatternParameterValues[static_cast<size_t>(lane)].store(
-            static_cast<int>(makeEvenStepPattern(evenFillCount)), std::memory_order_relaxed);
-        lastEvenFillCounts[static_cast<size_t>(lane)].store(
-            evenFillCount, std::memory_order_relaxed);
+            0xffff, std::memory_order_relaxed);
+        lastDivisionCounts[static_cast<size_t>(lane)].store(
+            divisionCount, std::memory_order_relaxed);
         state.state.setProperty(stepPatternPropertyForLane(lane),
-                                static_cast<int>(makeEvenStepPattern(evenFillCount)), nullptr);
+                                0xffff, nullptr);
     }
+    state.state.setProperty("stepGridVersion", 2, nullptr);
 
     resetGridPositions();
 }
@@ -172,57 +183,52 @@ void PolybeatAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     std::array<float, laneCount> gains {};
     for (int lane = 0; lane < laneCount; ++lane)
     {
-        divisions[static_cast<size_t>(lane)] =
-            juce::jlimit(1, stepsPerBar, static_cast<int>(std::lround(
+        const auto index = static_cast<size_t>(lane);
+        divisions[index] =
+            juce::jlimit(1, maxDivisionCount, static_cast<int>(std::lround(
                 state.getRawParameterValue(divisionParameterId(lane))->load())));
-        const int previousFillCount =
-            lastEvenFillCounts[static_cast<size_t>(lane)].exchange(
-                divisions[static_cast<size_t>(lane)], std::memory_order_relaxed);
-        if (previousFillCount != divisions[static_cast<size_t>(lane)])
-        {
-            stepPatterns[static_cast<size_t>(lane)].store(
-                makeEvenStepPattern(divisions[static_cast<size_t>(lane)]),
-                std::memory_order_release);
-        }
+        const int previousDivision = lastDivisionCounts[index].exchange(
+            divisions[index], std::memory_order_relaxed);
+        if (previousDivision != divisions[index])
+            lastGridPositions[index] = -1;
+
         const int patternValue = juce::jlimit(0, 65535, static_cast<int>(std::lround(
             state.getRawParameterValue(stepPatternParameterId(lane))->load())));
-        const int previousPatternValue =
-            lastStepPatternParameterValues[static_cast<size_t>(lane)].exchange(
-                patternValue, std::memory_order_relaxed);
+        const int previousPatternValue = lastStepPatternParameterValues[index].exchange(
+            patternValue, std::memory_order_relaxed);
         if (previousPatternValue != patternValue)
-        {
-            stepPatterns[static_cast<size_t>(lane)].store(
-                static_cast<std::uint16_t>(patternValue), std::memory_order_release);
-        }
+            stepPatterns[index].store(static_cast<std::uint16_t>(patternValue),
+                                      std::memory_order_release);
         gains[static_cast<size_t>(lane)] =
             juce::jlimit(0.0f, 1.0f, state.getRawParameterValue(gainParameterId(lane))->load());
     }
 
     const int outputChannels = buffer.getNumChannels();
     const int sampleCount = buffer.getNumSamples();
-    if (!transportRunning)
-        currentStep.store(-1, std::memory_order_relaxed);
 
     for (int sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex)
     {
         const double ppqPosition = followsDaw
             ? hostPpq + static_cast<double>(sampleIndex) * beatsPerSample
             : internalPpqPosition;
-        const auto gridPosition = static_cast<long long>(
-            std::floor(ppqPosition / (beatsPerBar / stepsPerBar) + gridTolerance));
-        const int stepIndex = static_cast<int>(
-            ((gridPosition % stepsPerBar) + stepsPerBar) % stepsPerBar);
 
         if (transportRunning)
         {
-            currentStep.store(stepIndex, std::memory_order_relaxed);
             for (int lane = 0; lane < laneCount; ++lane)
             {
-                if (gridPosition != lastGridPositions[static_cast<size_t>(lane)])
+                const auto index = static_cast<size_t>(lane);
+                const int divisionCount = divisions[index];
+                const double beatsPerDivision = beatsPerBar / divisionCount;
+                const auto gridPosition = static_cast<long long>(
+                    std::floor(ppqPosition / beatsPerDivision + gridTolerance));
+                const int stepIndex = static_cast<int>(
+                    ((gridPosition % divisionCount) + divisionCount) % divisionCount);
+
+                if (gridPosition != lastGridPositions[index])
                 {
-                    lastGridPositions[static_cast<size_t>(lane)] = gridPosition;
-                    const auto mask = stepPatterns[static_cast<size_t>(lane)].load(
-                        std::memory_order_acquire);
+                    lastGridPositions[index] = gridPosition;
+                    currentSteps[index].store(stepIndex, std::memory_order_relaxed);
+                    const auto mask = stepPatterns[index].load(std::memory_order_acquire);
                     if ((mask & static_cast<std::uint16_t>(1u << stepIndex)) != 0)
                         triggerLane(lane);
                 }
@@ -281,6 +287,7 @@ void PolybeatAudioProcessor::getStateInformation(juce::MemoryBlock& destinationD
         stateCopy.setProperty(stepPatternPropertyForLane(lane),
                               static_cast<int>(pattern), nullptr);
     }
+    stateCopy.setProperty("stepGridVersion", 2, nullptr);
 
     if (const auto xml = stateCopy.createXml())
         copyXmlToBinary(*xml, destinationData);
@@ -293,19 +300,24 @@ void PolybeatAudioProcessor::setStateInformation(const void* data, int sizeInByt
         if (xml->hasTagName(state.state.getType()))
         {
             state.replaceState(juce::ValueTree::fromXml(*xml));
+            const int savedGridVersion =
+                static_cast<int>(state.state.getProperty("stepGridVersion", 0));
             for (int lane = 0; lane < laneCount; ++lane)
             {
                 const auto index = static_cast<size_t>(lane);
-                const int evenFillCount = juce::jlimit(1, stepsPerBar,
+                const int divisionCount = juce::jlimit(1, maxDivisionCount,
                     static_cast<int>(std::lround(
                         state.getRawParameterValue(divisionParameterId(lane))->load())));
-                lastEvenFillCounts[index].store(evenFillCount, std::memory_order_relaxed);
+                lastDivisionCounts[index].store(divisionCount, std::memory_order_relaxed);
 
                 const auto property = stepPatternPropertyForLane(lane);
-                const auto pattern = state.state.hasProperty(property)
+                auto pattern = state.state.hasProperty(property)
                     ? static_cast<std::uint16_t>(
                         static_cast<int>(state.state.getProperty(property)) & 0xffff)
-                    : makeEvenStepPattern(evenFillCount);
+                    : static_cast<std::uint16_t>(0xffff);
+                if (savedGridVersion < 2 && state.state.hasProperty(property))
+                    pattern = migrateLegacyPatternToDivisions(pattern, divisionCount);
+
                 stepPatterns[index].store(pattern, std::memory_order_release);
                 lastStepPatternParameterValues[index].store(
                     static_cast<int>(pattern), std::memory_order_relaxed);
@@ -317,6 +329,8 @@ void PolybeatAudioProcessor::setStateInformation(const void* data, int sizeInByt
                 if (path.isNotEmpty())
                     loadCustomSample(lane, juce::File(path));
             }
+            state.state.setProperty("stepGridVersion", 2, nullptr);
+            resetGridPositions();
         }
     }
 }
@@ -373,39 +387,9 @@ bool PolybeatAudioProcessor::isDawPlaying() const
     return dawPlaying.load(std::memory_order_relaxed);
 }
 
-void PolybeatAudioProcessor::setEvenStepPattern(int lane, int hitCount)
-{
-    if (lane < 0 || lane >= laneCount)
-        return;
-
-    const auto index = static_cast<size_t>(lane);
-    const int hits = juce::jlimit(1, stepsPerBar, hitCount);
-    const int previousHits = lastEvenFillCounts[index].exchange(
-        hits, std::memory_order_relaxed);
-    if (previousHits == hits)
-        return;
-
-    const auto pattern = makeEvenStepPattern(hits);
-    stepPatterns[index].store(pattern, std::memory_order_release);
-    lastStepPatternParameterValues[index].store(
-        static_cast<int>(pattern), std::memory_order_relaxed);
-    if (auto* parameter = state.getParameter(stepPatternParameterId(lane)))
-    {
-        const auto* rawValue = state.getRawParameterValue(stepPatternParameterId(lane));
-        if (rawValue == nullptr
-            || static_cast<int>(std::lround(rawValue->load())) != static_cast<int>(pattern))
-        {
-            parameter->setValueNotifyingHost(
-                parameter->convertTo0to1(static_cast<float>(pattern)));
-        }
-    }
-    state.state.setProperty(stepPatternPropertyForLane(lane),
-                            static_cast<int>(pattern), nullptr);
-}
-
 void PolybeatAudioProcessor::setStepEnabled(int lane, int step, bool enabled)
 {
-    if (lane < 0 || lane >= laneCount || step < 0 || step >= stepsPerBar)
+    if (lane < 0 || lane >= laneCount || step < 0 || step >= getDivisionCount(lane))
         return;
 
     const auto index = static_cast<size_t>(lane);
@@ -443,12 +427,23 @@ std::uint16_t PolybeatAudioProcessor::getStepPattern(int lane) const
 
 int PolybeatAudioProcessor::getActiveStepCount(int lane) const
 {
-    return countEnabledSteps(getStepPattern(lane));
+    return countEnabledSteps(static_cast<std::uint16_t>(
+        getStepPattern(lane) & activeDivisionMask(getDivisionCount(lane))));
 }
 
-int PolybeatAudioProcessor::getCurrentStep() const
+int PolybeatAudioProcessor::getDivisionCount(int lane) const
 {
-    return currentStep.load(std::memory_order_relaxed);
+    if (lane < 0 || lane >= laneCount)
+        return 1;
+    return juce::jlimit(1, maxDivisionCount, static_cast<int>(std::lround(
+        state.getRawParameterValue(divisionParameterId(lane))->load())));
+}
+
+int PolybeatAudioProcessor::getCurrentStep(int lane) const
+{
+    if (lane < 0 || lane >= laneCount)
+        return -1;
+    return currentSteps[static_cast<size_t>(lane)].load(std::memory_order_relaxed);
 }
 
 bool PolybeatAudioProcessor::loadCustomSample(int lane, const juce::File& file)
@@ -522,11 +517,11 @@ PolybeatAudioProcessor::createParameterLayout()
         parameters.add(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID { divisionParameterId(lane), 1 },
             juce::String(laneNames[static_cast<size_t>(lane)]) + " division",
-            1, 16, 4));
+            1, maxDivisionCount, 4));
         parameters.add(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID { stepPatternParameterId(lane), 1 },
             juce::String(laneNames[static_cast<size_t>(lane)]) + " step pattern",
-            0, 65535, 0x1111));
+            0, 65535, 0xffff));
         parameters.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { gainParameterId(lane), 1 },
             juce::String(laneNames[static_cast<size_t>(lane)]) + " level",
@@ -584,6 +579,8 @@ void PolybeatAudioProcessor::triggerLane(int lane)
 void PolybeatAudioProcessor::resetGridPositions()
 {
     lastGridPositions.fill(-1);
+    for (auto& currentStep : currentSteps)
+        currentStep.store(-1, std::memory_order_relaxed);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

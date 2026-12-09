@@ -13,20 +13,14 @@ const juce::Colour textMuted { 0xff8f97a6 };
 const juce::Colour accent { 0xffb6f36b };
 const juce::Colour accentDark { 0xff25351a };
 constexpr int stepGridX = 390;
-constexpr int stepButtonWidth = 27;
 constexpr int stepButtonGap = 4;
-constexpr int stepBeatGap = 5;
+constexpr int stepGridWidth = 500;
 
 juce::Font font(float height, bool bold = false)
 {
     return juce::Font(juce::FontOptions(height, bold ? juce::Font::bold : juce::Font::plain));
 }
 
-int stepButtonX(int step)
-{
-    return stepGridX + step * (stepButtonWidth + stepButtonGap)
-        + (step / 4) * stepBeatGap;
-}
 }
 
 PolybeatAudioProcessorEditor::LookAndFeel::LookAndFeel()
@@ -225,17 +219,17 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
         divisionLabel.setJustificationType(juce::Justification::centredRight);
         divisionSlider.onValueChange = [this, lane]
         {
-            const int hitCount = static_cast<int>(std::lround(
+            const int divisionCount = static_cast<int>(std::lround(
                 divisionSliders[static_cast<size_t>(lane)].getValue()));
             divisionLabels[static_cast<size_t>(lane)].setText(
-                juce::String(hitCount) + " EVEN",
+                juce::String(divisionCount) + " DIV",
                 juce::dontSendNotification);
-            audioProcessor.setEvenStepPattern(lane, hitCount);
+            resized();
             refreshStepLane(lane);
         };
         addAndMakeVisible(divisionLabel);
         divisionLabel.setText(
-            juce::String(static_cast<int>(std::lround(divisionSlider.getValue()))) + " EVEN",
+            juce::String(static_cast<int>(std::lround(divisionSlider.getValue()))) + " DIV",
             juce::dontSendNotification);
 
         auto& activeStepLabel = activeStepLabels[static_cast<size_t>(lane)];
@@ -244,7 +238,7 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
         activeStepLabel.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(activeStepLabel);
 
-        for (int step = 0; step < PolybeatAudioProcessor::stepsPerBar; ++step)
+        for (int step = 0; step < PolybeatAudioProcessor::maxDivisionCount; ++step)
         {
             auto& stepButton = stepButtons[static_cast<size_t>(lane)][static_cast<size_t>(step)];
             stepButton.setButtonText(juce::String(step + 1));
@@ -281,9 +275,11 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
     }
 
     for (int lane = 0; lane < PolybeatAudioProcessor::laneCount; ++lane)
+    {
+        displayedPlayheadSteps[static_cast<size_t>(lane)] =
+            audioProcessor.getCurrentStep(lane);
         refreshStepLane(lane);
-
-    displayedPlayheadStep = audioProcessor.getCurrentStep();
+    }
     setTempoModeUi(audioProcessor.isFollowingDaw());
     startTimerHz(30);
 }
@@ -312,8 +308,8 @@ void PolybeatAudioProcessorEditor::paint(juce::Graphics& graphics)
     graphics.setColour(textMuted);
     graphics.setFont(font(9.0f, true));
     graphics.drawText("LANE / SOUND", 48, 148, 174, 18, juce::Justification::centredLeft);
-    graphics.drawText("EVEN FILL", 234, 148, 142, 18, juce::Justification::centredLeft);
-    graphics.drawText("16-STEP SEQUENCER · 4/4", stepGridX, 148, 500, 18,
+    graphics.drawText("DIVISIONS", 234, 148, 142, 18, juce::Justification::centredLeft);
+    graphics.drawText("DIVISION GRID · 4/4", stepGridX, 148, stepGridWidth, 18,
                       juce::Justification::centredLeft);
     graphics.drawText("ON", 900, 148, 54, 18, juce::Justification::centred);
     graphics.drawText("LEVEL", 965, 148, 120, 18, juce::Justification::centredLeft);
@@ -358,10 +354,21 @@ void PolybeatAudioProcessorEditor::resized()
         browseButtons[static_cast<size_t>(lane)].setBounds(1098, y + 6, 78, 28);
         sampleLabels[static_cast<size_t>(lane)].setBounds(1085, y + 35, 135, 18);
 
-        for (int step = 0; step < PolybeatAudioProcessor::stepsPerBar; ++step)
+        const int divisionCount = audioProcessor.getDivisionCount(lane);
+        const float cellWidth = static_cast<float>(
+            stepGridWidth - stepButtonGap * (divisionCount - 1)) / divisionCount;
+        for (int step = 0; step < PolybeatAudioProcessor::maxDivisionCount; ++step)
         {
-            stepButtons[static_cast<size_t>(lane)][static_cast<size_t>(step)].setBounds(
-                stepButtonX(step), y + 14, stepButtonWidth, 32);
+            auto& button = stepButtons[static_cast<size_t>(lane)][static_cast<size_t>(step)];
+            const bool isVisible = step < divisionCount;
+            button.setVisible(isVisible);
+            if (isVisible)
+            {
+                const int buttonX = stepGridX + static_cast<int>(std::lround(
+                    step * (cellWidth + stepButtonGap)));
+                const int buttonWidth = static_cast<int>(std::lround(cellWidth));
+                button.setBounds(buttonX, y + 14, buttonWidth, 32);
+            }
         }
     }
 }
@@ -401,6 +408,21 @@ void PolybeatAudioProcessorEditor::timerCallback()
             refreshStepLane(lane);
         }
 
+        const auto index = static_cast<size_t>(lane);
+        const int currentStep = audioProcessor.getCurrentStep(lane);
+        if (currentStep != displayedPlayheadSteps[index])
+        {
+            displayedPlayheadSteps[index] = currentStep;
+            for (int step = 0; step < PolybeatAudioProcessor::maxDivisionCount; ++step)
+            {
+                auto& button = stepButtons[index][static_cast<size_t>(step)];
+                button.getProperties().set("polybeatPlayhead",
+                                            step == currentStep && step
+                                                < audioProcessor.getDivisionCount(lane));
+                button.repaint();
+            }
+        }
+
         const auto path = audioProcessor.getCustomSamplePath(lane);
         const auto soundChoice = soundBoxes[static_cast<size_t>(lane)].getSelectedId();
         const auto sampleStatus = path.isNotEmpty() && !audioProcessor.hasCustomSample(lane)
@@ -411,22 +433,6 @@ void PolybeatAudioProcessorEditor::timerCallback()
                                     : juce::String("Built-in sample")));
         sampleLabels[static_cast<size_t>(lane)].setText(sampleStatus,
                                                         juce::dontSendNotification);
-    }
-
-    const int currentStep = audioProcessor.getCurrentStep();
-    if (currentStep != displayedPlayheadStep)
-    {
-        displayedPlayheadStep = currentStep;
-        for (int lane = 0; lane < PolybeatAudioProcessor::laneCount; ++lane)
-        {
-            for (int step = 0; step < PolybeatAudioProcessor::stepsPerBar; ++step)
-            {
-                auto& button =
-                    stepButtons[static_cast<size_t>(lane)][static_cast<size_t>(step)];
-                button.getProperties().set("polybeatPlayhead", step == currentStep);
-                button.repaint();
-            }
-        }
     }
 }
 
@@ -476,16 +482,23 @@ void PolybeatAudioProcessorEditor::refreshStepLane(int lane)
 
     const auto index = static_cast<size_t>(lane);
     const auto pattern = audioProcessor.getStepPattern(lane);
+    const int divisionCount = audioProcessor.getDivisionCount(lane);
     displayedStepPatterns[index] = pattern;
     activeStepLabels[index].setText(
-        juce::String(audioProcessor.getActiveStepCount(lane)), juce::dontSendNotification);
+        juce::String(audioProcessor.getActiveStepCount(lane)) + " / "
+            + juce::String(divisionCount),
+        juce::dontSendNotification);
 
-    for (int step = 0; step < PolybeatAudioProcessor::stepsPerBar; ++step)
+    for (int step = 0; step < PolybeatAudioProcessor::maxDivisionCount; ++step)
     {
         auto& button = stepButtons[index][static_cast<size_t>(step)];
-        const bool isEnabled = (pattern & static_cast<std::uint16_t>(1u << step)) != 0;
+        const bool isVisible = step < divisionCount;
+        button.setVisible(isVisible);
+        const bool isEnabled = isVisible
+            && (pattern & static_cast<std::uint16_t>(1u << step)) != 0;
         button.setToggleState(isEnabled, juce::dontSendNotification);
-        button.getProperties().set("polybeatPlayhead", step == displayedPlayheadStep);
+        button.getProperties().set("polybeatPlayhead",
+                                   step == displayedPlayheadSteps[index] && isVisible);
         button.repaint();
     }
 }

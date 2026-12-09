@@ -6,8 +6,8 @@ The VST3 manufacturer metadata and plugin faceplate identify the manufacturer as
 ## First version
 
 - Five independent drum lanes using the original Kick, Snare, Hi-hat, Conga, and Cowbell samples.
-- Each lane has an editable 16-step grid across a four-beat bar, with a playhead that follows playback.
-- The even-fill control distributes 1–16 hits across the bar; edit individual steps afterward.
+- Each lane's 1–16 division setting controls its grid size and timing across a four-beat bar.
+- Toggle any displayed division cell on or off; the playhead follows each lane's own rhythm.
 - Choose Internal tempo (30–300 BPM) or Follow DAW. Follow DAW reads the host tempo, beat position, and transport; it is optional.
 - Load a custom WAV or AIFF sample for any lane. Samples up to 60 seconds are supported and their paths are saved with the plugin state.
 - The About panel credits original Polybeat creator Pablo Gaeta and links to the browser project.
@@ -54,7 +54,7 @@ Build on macOS with Xcode command-line tools, CMake 3.22+, and Git. Use the nati
 
 ## Notes
 
-- The sequencer assumes a four-beat bar divided into 16 steps. The even-fill control rounds hit positions to that grid; each step can then be edited independently.
+- The sequencer assumes a four-beat bar. Each lane divides it into 1–16 equal slots, displays that number of cells, and triggers enabled cells at the matching division interval.
 - Custom samples are WAV or AIFF and are limited to 60 seconds. The custom sample path is stored in the project state, so keep the file available at that path when reopening a session.
 - The source project and included original sample assets are distributed under GPL-3.0; see `LICENSE`.
 - Build each platform's VST3 bundle with that platform's native toolchain.

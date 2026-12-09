@@ -58,7 +58,7 @@ private:
     std::array<juce::Slider, PolybeatAudioProcessor::laneCount> divisionSliders;
     std::array<juce::Label, PolybeatAudioProcessor::laneCount> divisionLabels;
     std::array<juce::Label, PolybeatAudioProcessor::laneCount> activeStepLabels;
-    std::array<std::array<juce::TextButton, PolybeatAudioProcessor::stepsPerBar>,
+    std::array<std::array<juce::TextButton, PolybeatAudioProcessor::maxDivisionCount>,
                PolybeatAudioProcessor::laneCount> stepButtons;
     std::array<juce::Slider, PolybeatAudioProcessor::laneCount> gainSliders;
     std::array<juce::TextButton, PolybeatAudioProcessor::laneCount> browseButtons;
@@ -74,7 +74,7 @@ private:
                PolybeatAudioProcessor::laneCount> gainAttachments;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::array<std::uint16_t, PolybeatAudioProcessor::laneCount> displayedStepPatterns {};
-    int displayedPlayheadStep = -2;
+    std::array<int, PolybeatAudioProcessor::laneCount> displayedPlayheadSteps {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PolybeatAudioProcessorEditor)
 };

@@ -11,7 +11,7 @@ class PolybeatAudioProcessor final : public juce::AudioProcessor
 {
 public:
     static constexpr int laneCount = 5;
-    static constexpr int stepsPerBar = 16;
+    static constexpr int maxDivisionCount = 16;
 
     PolybeatAudioProcessor();
     ~PolybeatAudioProcessor() override = default;
@@ -51,11 +51,11 @@ public:
     bool isFollowingDaw() const;
     double getDisplayedTempo() const;
     bool isDawPlaying() const;
-    void setEvenStepPattern(int lane, int hitCount);
     void setStepEnabled(int lane, int step, bool enabled);
     std::uint16_t getStepPattern(int lane) const;
+    int getDivisionCount(int lane) const;
     int getActiveStepCount(int lane) const;
-    int getCurrentStep() const;
+    int getCurrentStep(int lane) const;
     bool loadCustomSample(int lane, const juce::File& file);
     juce::String getCustomSamplePath(int lane) const;
     bool hasCustomSample(int lane) const;
@@ -86,7 +86,7 @@ private:
     std::array<Voice, laneCount> voices;
     std::array<long long, laneCount> lastGridPositions{};
     std::array<std::atomic<std::uint16_t>, laneCount> stepPatterns {};
-    std::array<std::atomic<int>, laneCount> lastEvenFillCounts {};
+    std::array<std::atomic<int>, laneCount> lastDivisionCounts {};
     std::array<std::atomic<int>, laneCount> lastStepPatternParameterValues {};
     double sampleRate = 44100.0;
     double internalPpqPosition = 0.0;
@@ -96,7 +96,7 @@ private:
     std::atomic<bool> internalPlaying { false };
     std::atomic<bool> dawPlaying { false };
     std::atomic<double> dawTempo { 0.0 };
-    std::atomic<int> currentStep { -1 };
+    std::array<std::atomic<int>, laneCount> currentSteps {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PolybeatAudioProcessor)
 };
