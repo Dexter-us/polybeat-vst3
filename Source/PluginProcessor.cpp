@@ -288,6 +288,8 @@ void PolybeatAudioProcessor::getStateInformation(juce::MemoryBlock& destinationD
                               static_cast<int>(pattern), nullptr);
     }
     stateCopy.setProperty("stepGridVersion", 2, nullptr);
+    stateCopy.setProperty("editorWidth", editorWidth.load(std::memory_order_relaxed), nullptr);
+    stateCopy.setProperty("editorHeight", editorHeight.load(std::memory_order_relaxed), nullptr);
 
     if (const auto xml = stateCopy.createXml())
         copyXmlToBinary(*xml, destinationData);
@@ -300,6 +302,10 @@ void PolybeatAudioProcessor::setStateInformation(const void* data, int sizeInByt
         if (xml->hasTagName(state.state.getType()))
         {
             state.replaceState(juce::ValueTree::fromXml(*xml));
+            setEditorSize(
+                static_cast<int>(state.state.getProperty("editorWidth", defaultEditorWidth)),
+                static_cast<int>(state.state.getProperty("editorHeight", defaultEditorHeight)),
+                false);
             const int savedGridVersion =
                 static_cast<int>(state.state.getProperty("stepGridVersion", 0));
             for (int lane = 0; lane < laneCount; ++lane)
@@ -385,6 +391,37 @@ double PolybeatAudioProcessor::getDisplayedTempo() const
 bool PolybeatAudioProcessor::isDawPlaying() const
 {
     return dawPlaying.load(std::memory_order_relaxed);
+}
+
+juce::Point<int> PolybeatAudioProcessor::getEditorSize() const
+{
+    return {
+        editorWidth.load(std::memory_order_relaxed),
+        editorHeight.load(std::memory_order_relaxed)
+    };
+}
+
+void PolybeatAudioProcessor::setEditorSize(int width, int height, bool notifyHost)
+{
+    const double minScale = juce::jmax(
+        static_cast<double>(minEditorWidth) / defaultEditorWidth,
+        static_cast<double>(minEditorHeight) / defaultEditorHeight);
+    const double maxScale = juce::jmin(
+        static_cast<double>(maxEditorWidth) / defaultEditorWidth,
+        static_cast<double>(maxEditorHeight) / defaultEditorHeight);
+    const double requestedScale = 0.5 * (
+        static_cast<double>(width) / defaultEditorWidth
+        + static_cast<double>(height) / defaultEditorHeight);
+    const double scale = juce::jlimit(minScale, maxScale, requestedScale);
+
+    const int updatedWidth = static_cast<int>(std::lround(defaultEditorWidth * scale));
+    const int updatedHeight = static_cast<int>(std::lround(defaultEditorHeight * scale));
+    const int previousWidth = editorWidth.exchange(updatedWidth, std::memory_order_relaxed);
+    const int previousHeight = editorHeight.exchange(updatedHeight, std::memory_order_relaxed);
+
+    if (notifyHost && (previousWidth != updatedWidth || previousHeight != updatedHeight))
+        updateHostDisplay(juce::AudioProcessorListener::ChangeDetails{}
+                              .withNonParameterStateChanged(true));
 }
 
 void PolybeatAudioProcessor::setStepEnabled(int lane, int step, bool enabled)

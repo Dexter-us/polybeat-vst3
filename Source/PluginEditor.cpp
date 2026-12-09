@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -106,22 +107,35 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
     : AudioProcessorEditor(&processorToEdit), audioProcessor(processorToEdit)
 {
     setLookAndFeel(&lookAndFeel);
-    setSize(1260, 610);
+    setResizable(true, true);
+    setResizeLimits(PolybeatAudioProcessor::minEditorWidth,
+                    PolybeatAudioProcessor::minEditorHeight,
+                    PolybeatAudioProcessor::maxEditorWidth,
+                    PolybeatAudioProcessor::maxEditorHeight);
+    getConstrainer()->setFixedAspectRatio(
+        static_cast<double>(PolybeatAudioProcessor::defaultEditorWidth)
+        / PolybeatAudioProcessor::defaultEditorHeight);
+    addAndMakeVisible(scaledContent);
+    scaledContent.setInterceptsMouseClicks(false, true);
+    scaledContent.toBack();
+
+    const auto preferredSize = audioProcessor.getEditorSize();
+    setSize(preferredSize.x, preferredSize.y);
 
     titleLabel.setText("POLYBEAT", juce::dontSendNotification);
     titleLabel.setFont(font(29.0f, true));
     titleLabel.setColour(juce::Label::textColourId, textPrimary);
-    addAndMakeVisible(titleLabel);
+    scaledContent.addAndMakeVisible(titleLabel);
 
     subtitleLabel.setText("POLYRHYTHM DRUM SEQUENCER", juce::dontSendNotification);
     subtitleLabel.setFont(font(10.0f, true));
     subtitleLabel.setColour(juce::Label::textColourId, textMuted);
-    addAndMakeVisible(subtitleLabel);
+    scaledContent.addAndMakeVisible(subtitleLabel);
 
     manufacturerLabel.setText("Dexter U.S.", juce::dontSendNotification);
     manufacturerLabel.setFont(font(12.0f, true));
     manufacturerLabel.setColour(juce::Label::textColourId, accent);
-    addAndMakeVisible(manufacturerLabel);
+    scaledContent.addAndMakeVisible(manufacturerLabel);
 
     aboutButton.onClick = [this]
     {
@@ -131,25 +145,32 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
             "Polybeat was originally created by Pablo Gaeta as a browser-based "
             "polyrhythm sequencer with a graphical interface.\n\n"
             "Original source: https://github.com/pablofgaeta/Polybeat\n"
+            "VST3 source: https://github.com/Dexter-us/polybeat-vst3\n"
             "VST3 port by Dexter U.S. · GPL-3.0",
             "Close", this);
     };
-    addAndMakeVisible(aboutButton);
+    scaledContent.addAndMakeVisible(aboutButton);
 
     originalProjectLink.setFont(font(10.0f, true), false,
-                                juce::Justification::centredRight);
+                                juce::Justification::centredLeft);
     originalProjectLink.setColour(juce::HyperlinkButton::textColourId, accent);
     originalProjectLink.getProperties().set("polybeatNoBackground", true);
-    addAndMakeVisible(originalProjectLink);
+    scaledContent.addAndMakeVisible(originalProjectLink);
+
+    vst3SourceLink.setFont(font(10.0f, true), false,
+                           juce::Justification::centredRight);
+    vst3SourceLink.setColour(juce::HyperlinkButton::textColourId, accent);
+    vst3SourceLink.getProperties().set("polybeatNoBackground", true);
+    scaledContent.addAndMakeVisible(vst3SourceLink);
 
     tempoLabel.setText("TEMPO SOURCE", juce::dontSendNotification);
     tempoLabel.setFont(font(10.0f, true));
     tempoLabel.setColour(juce::Label::textColourId, textMuted);
-    addAndMakeVisible(tempoLabel);
+    scaledContent.addAndMakeVisible(tempoLabel);
 
     tempoSourceBox.addItem("Internal", 1);
     tempoSourceBox.addItem("Follow DAW", 2);
-    addAndMakeVisible(tempoSourceBox);
+    scaledContent.addAndMakeVisible(tempoSourceBox);
     tempoSourceAttachment = std::make_unique<
         juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
             audioProcessor.state, "tempoSource", tempoSourceBox);
@@ -157,7 +178,7 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
     bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     bpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 62, 28);
     bpmSlider.setNumDecimalPlacesToDisplay(1);
-    addAndMakeVisible(bpmSlider);
+    scaledContent.addAndMakeVisible(bpmSlider);
     bpmAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         audioProcessor.state, "internalBpm", bpmSlider);
 
@@ -166,18 +187,18 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
     {
         audioProcessor.setInternalPlaying(playButton.getToggleState());
     };
-    addAndMakeVisible(playButton);
+    scaledContent.addAndMakeVisible(playButton);
 
     statusLabel.setFont(font(10.0f, true));
     statusLabel.setColour(juce::Label::textColourId, accent);
     statusLabel.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(statusLabel);
+    scaledContent.addAndMakeVisible(statusLabel);
 
     customHintLabel.setText("Click numbered steps to toggle each lane's hits",
                             juce::dontSendNotification);
     customHintLabel.setFont(font(10.0f));
     customHintLabel.setColour(juce::Label::textColourId, textMuted);
-    addAndMakeVisible(customHintLabel);
+    scaledContent.addAndMakeVisible(customHintLabel);
 
     const std::array<juce::String, PolybeatAudioProcessor::laneCount> labels {
         "KICK", "SNARE", "HI-HAT", "CONGA", "COWBELL"
@@ -189,7 +210,7 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
         laneLabel.setText(labels[static_cast<size_t>(lane)], juce::dontSendNotification);
         laneLabel.setFont(font(12.0f, true));
         laneLabel.setColour(juce::Label::textColourId, textPrimary);
-        addAndMakeVisible(laneLabel);
+        scaledContent.addAndMakeVisible(laneLabel);
 
         auto& soundBox = soundBoxes[static_cast<size_t>(lane)];
         soundBox.addItem("Kick", 1);
@@ -198,7 +219,7 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
         soundBox.addItem("Conga", 4);
         soundBox.addItem("Cowbell", 5);
         soundBox.addItem("Custom", 6);
-        addAndMakeVisible(soundBox);
+        scaledContent.addAndMakeVisible(soundBox);
         soundAttachments[static_cast<size_t>(lane)] =
             std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
                 audioProcessor.state, PolybeatAudioProcessor::soundParameterId(lane), soundBox);
@@ -207,7 +228,7 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
         divisionSlider.setSliderStyle(juce::Slider::LinearHorizontal);
         divisionSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         divisionSlider.setRange(1.0, 16.0, 1.0);
-        addAndMakeVisible(divisionSlider);
+        scaledContent.addAndMakeVisible(divisionSlider);
         divisionAttachments[static_cast<size_t>(lane)] =
             std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
                 audioProcessor.state, PolybeatAudioProcessor::divisionParameterId(lane),
@@ -227,7 +248,7 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
             resized();
             refreshStepLane(lane);
         };
-        addAndMakeVisible(divisionLabel);
+        scaledContent.addAndMakeVisible(divisionLabel);
         divisionLabel.setText(
             juce::String(static_cast<int>(std::lround(divisionSlider.getValue()))) + " DIV",
             juce::dontSendNotification);
@@ -236,7 +257,7 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
         activeStepLabel.setFont(font(9.0f, true));
         activeStepLabel.setColour(juce::Label::textColourId, textMuted);
         activeStepLabel.setJustificationType(juce::Justification::centred);
-        addAndMakeVisible(activeStepLabel);
+        scaledContent.addAndMakeVisible(activeStepLabel);
 
         for (int step = 0; step < PolybeatAudioProcessor::maxDivisionCount; ++step)
         {
@@ -250,14 +271,14 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
                 audioProcessor.setStepEnabled(lane, step, button.getToggleState());
                 refreshStepLane(lane);
             };
-            addAndMakeVisible(stepButton);
+            scaledContent.addAndMakeVisible(stepButton);
         }
 
         auto& gainSlider = gainSliders[static_cast<size_t>(lane)];
         gainSlider.setSliderStyle(juce::Slider::LinearHorizontal);
         gainSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         gainSlider.setRange(0.0, 1.0, 0.001);
-        addAndMakeVisible(gainSlider);
+        scaledContent.addAndMakeVisible(gainSlider);
         gainAttachments[static_cast<size_t>(lane)] =
             std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
                 audioProcessor.state, PolybeatAudioProcessor::gainParameterId(lane), gainSlider);
@@ -265,13 +286,13 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
         auto& browseButton = browseButtons[static_cast<size_t>(lane)];
         browseButton.setButtonText("LOAD");
         browseButton.onClick = [this, lane] { chooseCustomSample(lane); };
-        addAndMakeVisible(browseButton);
+        scaledContent.addAndMakeVisible(browseButton);
 
         auto& sampleLabel = sampleLabels[static_cast<size_t>(lane)];
         sampleLabel.setFont(font(9.0f));
         sampleLabel.setColour(juce::Label::textColourId, textMuted);
         sampleLabel.setText("Built-in sample", juce::dontSendNotification);
-        addAndMakeVisible(sampleLabel);
+        scaledContent.addAndMakeVisible(sampleLabel);
     }
 
     for (int lane = 0; lane < PolybeatAudioProcessor::laneCount; ++lane)
@@ -292,6 +313,12 @@ PolybeatAudioProcessorEditor::~PolybeatAudioProcessorEditor()
 void PolybeatAudioProcessorEditor::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(background);
+    const float scale = std::min(
+        static_cast<float>(getWidth()) / PolybeatAudioProcessor::defaultEditorWidth,
+        static_cast<float>(getHeight()) / PolybeatAudioProcessor::defaultEditorHeight);
+    const juce::Graphics::ScopedSaveState savedState(graphics);
+    graphics.addTransform(juce::AffineTransform::scale(scale));
+
     graphics.setColour(panel);
     graphics.fillRoundedRectangle(22.0f, 20.0f, 1216.0f, 94.0f, 16.0f);
     graphics.setColour(outline);
@@ -330,6 +357,15 @@ void PolybeatAudioProcessorEditor::paint(juce::Graphics& graphics)
 
 void PolybeatAudioProcessorEditor::resized()
 {
+    const float scale = std::min(
+        static_cast<float>(getWidth()) / PolybeatAudioProcessor::defaultEditorWidth,
+        static_cast<float>(getHeight()) / PolybeatAudioProcessor::defaultEditorHeight);
+    scaledContent.setBounds(0, 0,
+                            PolybeatAudioProcessor::defaultEditorWidth,
+                            PolybeatAudioProcessor::defaultEditorHeight);
+    scaledContent.setTransform(juce::AffineTransform::scale(scale));
+    audioProcessor.setEditorSize(getWidth(), getHeight());
+
     titleLabel.setBounds(56, 34, 210, 36);
     subtitleLabel.setBounds(57, 72, 220, 18);
     manufacturerLabel.setBounds(57, 98, 180, 18);
@@ -340,7 +376,8 @@ void PolybeatAudioProcessorEditor::resized()
     statusLabel.setBounds(813, 58, 132, 30);
     aboutButton.setBounds(1124, 55, 88, 34);
     customHintLabel.setBounds(46, 579, 400, 20);
-    originalProjectLink.setBounds(665, 579, 545, 20);
+    originalProjectLink.setBounds(520, 579, 340, 20);
+    vst3SourceLink.setBounds(875, 579, 335, 20);
 
     for (int lane = 0; lane < PolybeatAudioProcessor::laneCount; ++lane)
     {

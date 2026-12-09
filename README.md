@@ -10,7 +10,8 @@ The VST3 manufacturer metadata and plugin faceplate identify the manufacturer as
 - Toggle any displayed division cell on or off; the playhead follows each lane's own rhythm.
 - Choose Internal tempo (30–300 BPM) or Follow DAW. Follow DAW reads the host tempo, beat position, and transport; it is optional.
 - Load a custom WAV or AIFF sample for any lane. Samples up to 60 seconds are supported and their paths are saved with the plugin state.
-- The About panel credits original Polybeat creator Pablo Gaeta and links to the browser project.
+- The About panel credits original Polybeat creator Pablo Gaeta and links to both the browser project and public VST3 source.
+- The editor can be resized proportionally and restores its last size from the plugin state.
 - Audio output only. The plugin does not emit MIDI.
 - Internal tempo uses the plugin's Start/Stop control. Follow DAW starts and stops with the host transport.
 

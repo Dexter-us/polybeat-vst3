@@ -38,6 +38,7 @@ private:
 
     PolybeatAudioProcessor& audioProcessor;
     LookAndFeel lookAndFeel;
+    juce::Component scaledContent;
     juce::Label titleLabel;
     juce::Label subtitleLabel;
     juce::Label manufacturerLabel;
@@ -45,6 +46,10 @@ private:
     juce::HyperlinkButton originalProjectLink {
         "Original Polybeat by Pablo Gaeta",
         juce::URL("https://github.com/pablofgaeta/Polybeat")
+    };
+    juce::HyperlinkButton vst3SourceLink {
+        "Dexter U.S. VST3 source",
+        juce::URL("https://github.com/Dexter-us/polybeat-vst3")
     };
     juce::Label tempoLabel;
     juce::Label statusLabel;

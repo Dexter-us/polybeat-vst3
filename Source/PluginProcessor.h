@@ -12,6 +12,12 @@ class PolybeatAudioProcessor final : public juce::AudioProcessor
 public:
     static constexpr int laneCount = 5;
     static constexpr int maxDivisionCount = 16;
+    static constexpr int defaultEditorWidth = 1260;
+    static constexpr int defaultEditorHeight = 610;
+    static constexpr int minEditorWidth = 800;
+    static constexpr int minEditorHeight = 387;
+    static constexpr int maxEditorWidth = 2000;
+    static constexpr int maxEditorHeight = 968;
 
     PolybeatAudioProcessor();
     ~PolybeatAudioProcessor() override = default;
@@ -51,6 +57,8 @@ public:
     bool isFollowingDaw() const;
     double getDisplayedTempo() const;
     bool isDawPlaying() const;
+    juce::Point<int> getEditorSize() const;
+    void setEditorSize(int width, int height, bool notifyHost = true);
     void setStepEnabled(int lane, int step, bool enabled);
     std::uint16_t getStepPattern(int lane) const;
     int getDivisionCount(int lane) const;
@@ -97,6 +105,8 @@ private:
     std::atomic<bool> dawPlaying { false };
     std::atomic<double> dawTempo { 0.0 };
     std::array<std::atomic<int>, laneCount> currentSteps {};
+    std::atomic<int> editorWidth { defaultEditorWidth };
+    std::atomic<int> editorHeight { defaultEditorHeight };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PolybeatAudioProcessor)
 };
