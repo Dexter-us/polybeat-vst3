@@ -1,5 +1,9 @@
-Polybeat VST3 is a derivative work of Polybeat by pablofgaeta:
+Polybeat VST3 is a derivative work of Polybeat, created by Pablo Gaeta:
 https://github.com/pablofgaeta/Polybeat
+
+The original repository describes Polybeat as a polyrhythm sequencer with a
+graphical interface for easy use. The VST3 port and Dexter U.S. faceplate
+branding are maintained by Dexter U.S.
 
 The original project is licensed under GPL-3.0. The five bundled drum WAV files
 are from that repository's resources/sounds/drums directory. See LICENSE for

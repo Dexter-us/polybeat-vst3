@@ -34,12 +34,18 @@ private:
     void timerCallback() override;
     void chooseCustomSample(int lane);
     void setTempoModeUi(bool followsDaw);
+    void refreshStepLane(int lane);
 
     PolybeatAudioProcessor& audioProcessor;
     LookAndFeel lookAndFeel;
     juce::Label titleLabel;
     juce::Label subtitleLabel;
     juce::Label manufacturerLabel;
+    juce::TextButton aboutButton { "ABOUT" };
+    juce::HyperlinkButton originalProjectLink {
+        "Original Polybeat by Pablo Gaeta",
+        juce::URL("https://github.com/pablofgaeta/Polybeat")
+    };
     juce::Label tempoLabel;
     juce::Label statusLabel;
     juce::ComboBox tempoSourceBox;
@@ -51,6 +57,9 @@ private:
     std::array<juce::ComboBox, PolybeatAudioProcessor::laneCount> soundBoxes;
     std::array<juce::Slider, PolybeatAudioProcessor::laneCount> divisionSliders;
     std::array<juce::Label, PolybeatAudioProcessor::laneCount> divisionLabels;
+    std::array<juce::Label, PolybeatAudioProcessor::laneCount> activeStepLabels;
+    std::array<std::array<juce::TextButton, PolybeatAudioProcessor::stepsPerBar>,
+               PolybeatAudioProcessor::laneCount> stepButtons;
     std::array<juce::Slider, PolybeatAudioProcessor::laneCount> gainSliders;
     std::array<juce::TextButton, PolybeatAudioProcessor::laneCount> browseButtons;
     std::array<juce::Label, PolybeatAudioProcessor::laneCount> sampleLabels;
@@ -64,6 +73,8 @@ private:
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>,
                PolybeatAudioProcessor::laneCount> gainAttachments;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::array<std::uint16_t, PolybeatAudioProcessor::laneCount> displayedStepPatterns {};
+    int displayedPlayheadStep = -2;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PolybeatAudioProcessorEditor)
 };

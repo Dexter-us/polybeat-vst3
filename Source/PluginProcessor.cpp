@@ -18,6 +18,37 @@ juce::String pathPropertyForLane(int lane)
 {
     return "customSamplePath" + juce::String(lane);
 }
+
+juce::String stepPatternPropertyForLane(int lane)
+{
+    return "stepPattern" + juce::String(lane);
+}
+
+std::uint16_t makeEvenStepPattern(int hitCount)
+{
+    const int hits = juce::jlimit(1, PolybeatAudioProcessor::stepsPerBar, hitCount);
+    std::uint16_t pattern = 0;
+
+    for (int hit = 0; hit < hits; ++hit)
+    {
+        const int step = static_cast<int>(std::lround(
+            static_cast<double>(hit * PolybeatAudioProcessor::stepsPerBar) / hits));
+        pattern |= static_cast<std::uint16_t>(1u << (step % PolybeatAudioProcessor::stepsPerBar));
+    }
+
+    return pattern;
+}
+
+int countEnabledSteps(std::uint16_t pattern)
+{
+    int count = 0;
+    while (pattern != 0)
+    {
+        count += static_cast<int>(pattern & 1u);
+        pattern = static_cast<std::uint16_t>(pattern >> 1);
+    }
+    return count;
+}
 }
 
 PolybeatAudioProcessor::PolybeatAudioProcessor()
@@ -33,7 +64,17 @@ PolybeatAudioProcessor::PolybeatAudioProcessor()
     builtInSamples[4] = readBuiltInSample(BinaryData::cowbell_wav, BinaryData::cowbell_wavSize);
 
     for (int lane = 0; lane < laneCount; ++lane)
+    {
         state.state.setProperty(pathPropertyForLane(lane), juce::String(), nullptr);
+        const int evenFillCount = static_cast<int>(std::lround(
+            state.getRawParameterValue(divisionParameterId(lane))->load()));
+        stepPatterns[static_cast<size_t>(lane)].store(
+            makeEvenStepPattern(evenFillCount), std::memory_order_relaxed);
+        lastEvenFillCounts[static_cast<size_t>(lane)].store(
+            evenFillCount, std::memory_order_relaxed);
+        state.state.setProperty(stepPatternPropertyForLane(lane),
+                                static_cast<int>(makeEvenStepPattern(evenFillCount)), nullptr);
+    }
 
     resetGridPositions();
 }
@@ -130,33 +171,48 @@ void PolybeatAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     for (int lane = 0; lane < laneCount; ++lane)
     {
         divisions[static_cast<size_t>(lane)] =
-            juce::jlimit(1, 16, static_cast<int>(std::lround(
+            juce::jlimit(1, stepsPerBar, static_cast<int>(std::lround(
                 state.getRawParameterValue(divisionParameterId(lane))->load())));
+        const int previousFillCount =
+            lastEvenFillCounts[static_cast<size_t>(lane)].exchange(
+                divisions[static_cast<size_t>(lane)], std::memory_order_relaxed);
+        if (previousFillCount != divisions[static_cast<size_t>(lane)])
+        {
+            stepPatterns[static_cast<size_t>(lane)].store(
+                makeEvenStepPattern(divisions[static_cast<size_t>(lane)]),
+                std::memory_order_release);
+        }
         gains[static_cast<size_t>(lane)] =
             juce::jlimit(0.0f, 1.0f, state.getRawParameterValue(gainParameterId(lane))->load());
     }
 
     const int outputChannels = buffer.getNumChannels();
     const int sampleCount = buffer.getNumSamples();
+    if (!transportRunning)
+        currentStep.store(-1, std::memory_order_relaxed);
 
     for (int sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex)
     {
         const double ppqPosition = followsDaw
             ? hostPpq + static_cast<double>(sampleIndex) * beatsPerSample
             : internalPpqPosition;
+        const auto gridPosition = static_cast<long long>(
+            std::floor(ppqPosition / (beatsPerBar / stepsPerBar) + gridTolerance));
+        const int stepIndex = static_cast<int>(
+            ((gridPosition % stepsPerBar) + stepsPerBar) % stepsPerBar);
 
         if (transportRunning)
         {
+            currentStep.store(stepIndex, std::memory_order_relaxed);
             for (int lane = 0; lane < laneCount; ++lane)
             {
-                const double ppqPerHit = beatsPerBar / divisions[static_cast<size_t>(lane)];
-                const auto gridPosition = static_cast<long long>(
-                    std::floor(ppqPosition / ppqPerHit + gridTolerance));
-
                 if (gridPosition != lastGridPositions[static_cast<size_t>(lane)])
                 {
                     lastGridPositions[static_cast<size_t>(lane)] = gridPosition;
-                    triggerLane(lane);
+                    const auto mask = stepPatterns[static_cast<size_t>(lane)].load(
+                        std::memory_order_acquire);
+                    if ((mask & static_cast<std::uint16_t>(1u << stepIndex)) != 0)
+                        triggerLane(lane);
                 }
             }
         }
@@ -205,7 +261,16 @@ juce::AudioProcessorEditor* PolybeatAudioProcessor::createEditor()
 
 void PolybeatAudioProcessor::getStateInformation(juce::MemoryBlock& destinationData)
 {
-    if (const auto xml = state.copyState().createXml())
+    auto stateCopy = state.copyState();
+    for (int lane = 0; lane < laneCount; ++lane)
+    {
+        const auto pattern = stepPatterns[static_cast<size_t>(lane)].load(
+            std::memory_order_acquire);
+        stateCopy.setProperty(stepPatternPropertyForLane(lane),
+                              static_cast<int>(pattern), nullptr);
+    }
+
+    if (const auto xml = stateCopy.createXml())
         copyXmlToBinary(*xml, destinationData);
 }
 
@@ -218,6 +283,20 @@ void PolybeatAudioProcessor::setStateInformation(const void* data, int sizeInByt
             state.replaceState(juce::ValueTree::fromXml(*xml));
             for (int lane = 0; lane < laneCount; ++lane)
             {
+                const auto index = static_cast<size_t>(lane);
+                const int evenFillCount = juce::jlimit(1, stepsPerBar,
+                    static_cast<int>(std::lround(
+                        state.getRawParameterValue(divisionParameterId(lane))->load())));
+                lastEvenFillCounts[index].store(evenFillCount, std::memory_order_relaxed);
+
+                const auto property = stepPatternPropertyForLane(lane);
+                const auto pattern = state.state.hasProperty(property)
+                    ? static_cast<std::uint16_t>(
+                        static_cast<int>(state.state.getProperty(property)) & 0xffff)
+                    : makeEvenStepPattern(evenFillCount);
+                stepPatterns[index].store(pattern, std::memory_order_release);
+                state.state.setProperty(property, static_cast<int>(pattern), nullptr);
+
                 const auto path = getCustomSamplePath(lane);
                 if (path.isNotEmpty())
                     loadCustomSample(lane, juce::File(path));
@@ -271,6 +350,59 @@ double PolybeatAudioProcessor::getDisplayedTempo() const
 bool PolybeatAudioProcessor::isDawPlaying() const
 {
     return dawPlaying.load(std::memory_order_relaxed);
+}
+
+void PolybeatAudioProcessor::setEvenStepPattern(int lane, int hitCount)
+{
+    if (lane < 0 || lane >= laneCount)
+        return;
+
+    const auto index = static_cast<size_t>(lane);
+    const int hits = juce::jlimit(1, stepsPerBar, hitCount);
+    const auto pattern = makeEvenStepPattern(hits);
+    stepPatterns[index].store(pattern, std::memory_order_release);
+    lastEvenFillCounts[index].store(hits, std::memory_order_relaxed);
+    state.state.setProperty(stepPatternPropertyForLane(lane),
+                            static_cast<int>(pattern), nullptr);
+}
+
+void PolybeatAudioProcessor::setStepEnabled(int lane, int step, bool enabled)
+{
+    if (lane < 0 || lane >= laneCount || step < 0 || step >= stepsPerBar)
+        return;
+
+    const auto index = static_cast<size_t>(lane);
+    const auto stepBit = static_cast<std::uint16_t>(1u << step);
+    auto pattern = stepPatterns[index].load(std::memory_order_acquire);
+    std::uint16_t updated = pattern;
+
+    do
+    {
+        updated = enabled ? static_cast<std::uint16_t>(pattern | stepBit)
+                          : static_cast<std::uint16_t>(pattern & ~stepBit);
+    }
+    while (!stepPatterns[index].compare_exchange_weak(
+        pattern, updated, std::memory_order_acq_rel, std::memory_order_acquire));
+
+    state.state.setProperty(stepPatternPropertyForLane(lane),
+                            static_cast<int>(updated), nullptr);
+}
+
+std::uint16_t PolybeatAudioProcessor::getStepPattern(int lane) const
+{
+    if (lane < 0 || lane >= laneCount)
+        return 0;
+    return stepPatterns[static_cast<size_t>(lane)].load(std::memory_order_acquire);
+}
+
+int PolybeatAudioProcessor::getActiveStepCount(int lane) const
+{
+    return countEnabledSteps(getStepPattern(lane));
+}
+
+int PolybeatAudioProcessor::getCurrentStep() const
+{
+    return currentStep.load(std::memory_order_relaxed);
 }
 
 bool PolybeatAudioProcessor::loadCustomSample(int lane, const juce::File& file)
