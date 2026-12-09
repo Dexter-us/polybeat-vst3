@@ -234,7 +234,9 @@ PolybeatAudioProcessorEditor::PolybeatAudioProcessorEditor(PolybeatAudioProcesso
             refreshStepLane(lane);
         };
         addAndMakeVisible(divisionLabel);
-        divisionSlider.onValueChange();
+        divisionLabel.setText(
+            juce::String(static_cast<int>(std::lround(divisionSlider.getValue()))) + " EVEN",
+            juce::dontSendNotification);
 
         auto& activeStepLabel = activeStepLabels[static_cast<size_t>(lane)];
         activeStepLabel.setFont(font(9.0f, true));

@@ -380,9 +380,13 @@ void PolybeatAudioProcessor::setEvenStepPattern(int lane, int hitCount)
 
     const auto index = static_cast<size_t>(lane);
     const int hits = juce::jlimit(1, stepsPerBar, hitCount);
+    const int previousHits = lastEvenFillCounts[index].exchange(
+        hits, std::memory_order_relaxed);
+    if (previousHits == hits)
+        return;
+
     const auto pattern = makeEvenStepPattern(hits);
     stepPatterns[index].store(pattern, std::memory_order_release);
-    lastEvenFillCounts[index].store(hits, std::memory_order_relaxed);
     lastStepPatternParameterValues[index].store(
         static_cast<int>(pattern), std::memory_order_relaxed);
     if (auto* parameter = state.getParameter(stepPatternParameterId(lane)))
