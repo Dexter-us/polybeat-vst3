@@ -44,6 +44,7 @@ public:
     static juce::String soundParameterId(int lane);
     static juce::String divisionParameterId(int lane);
     static juce::String gainParameterId(int lane);
+    static juce::String stepPatternParameterId(int lane);
 
     void setInternalPlaying(bool shouldPlay);
     bool isInternalPlaying() const;
@@ -86,6 +87,7 @@ private:
     std::array<long long, laneCount> lastGridPositions{};
     std::array<std::atomic<std::uint16_t>, laneCount> stepPatterns {};
     std::array<std::atomic<int>, laneCount> lastEvenFillCounts {};
+    std::array<std::atomic<int>, laneCount> lastStepPatternParameterValues {};
     double sampleRate = 44100.0;
     double internalPpqPosition = 0.0;
     bool wasInternalPlaying = false;
